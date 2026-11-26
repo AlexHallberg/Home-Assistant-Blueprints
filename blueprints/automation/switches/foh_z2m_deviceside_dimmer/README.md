@@ -20,8 +20,8 @@ For a Friends of Hue switch connected through the Hue bridge instead, see
    Zigbee2MQTT announces a button action to Home Assistant the first time it sees it, so an
    action that has never happened has no trigger yet.
 2. Create an automation from the blueprint and pick the switch.
-3. Choose each rocker's function at the top, then fill in the matching inputs in that rocker's
-   section.
+3. Choose each rocker's function at the top. That rocker's section then shows only the inputs the
+   function uses, and disappears when the rocker is not used.
 
 ## Buttons
 
@@ -62,7 +62,7 @@ release and still sends the stop.
 
 ## Requirements
 
-- Home Assistant 2024.10 or newer.
+- Home Assistant 2026.11 or newer, for inputs that show and hide with the chosen function.
 - The DeviceSide integration, installed from HACS and added through its config flow.
 - The switch paired in Zigbee2MQTT with the Home Assistant integration enabled. The blueprint uses
   the device triggers Zigbee2MQTT announces for it, so they must not be turned off for the switch

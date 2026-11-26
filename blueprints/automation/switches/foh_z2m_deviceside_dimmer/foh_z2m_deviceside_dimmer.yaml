@@ -1,13 +1,14 @@
 blueprint:
   name: Friends of Hue Z2M dimmer (DeviceSide)
   description: >-
-    Version v2026.11.2. See the
+    Version v2026.11.3. See the
     [changelog](https://github.com/AlexHallberg/Home-Assistant-Blueprints/blob/main/blueprints/automation/switches/foh_z2m_deviceside_dimmer/CHANGELOG.md).
 
 
     Turns a Friends of Hue switch (EnOcean PTM 215Z) paired to Zigbee2MQTT
     into a two-rocker controller (two horizontal rockers, I on the left and
-    O on the right). Choose what each rocker does:
+    O on the right). Choose what each rocker does; its section then shows only
+    the inputs that function uses:
 
 
     - **Lights**: tap I/O turns them on/off, hold I/O dims up/down smoothly
@@ -37,7 +38,7 @@ blueprint:
     action the first time it sees it, so press and release every button once after pairing.
   author: Alexander Hallberg (https://github.com/AlexHallberg)
   homeassistant:
-    min_version: 2024.10.0
+    min_version: 2026.11.0
   domain: automation
   source_url: https://raw.githubusercontent.com/AlexHallberg/Home-Assistant-Blueprints/main/blueprints/automation/switches/foh_z2m_deviceside_dimmer/foh_z2m_deviceside_dimmer.yaml
 
@@ -57,7 +58,7 @@ blueprint:
               multiple: false
         top_function:
           name: Top rocker (buttons 1 and 3) function
-          description: What the top rocker controls. Fill in the matching inputs in its section below.
+          description: What the top rocker controls. Its section below shows the inputs this function uses.
           default: lights
           selector: &function-selector
             select:
@@ -75,18 +76,28 @@ blueprint:
                   value: none
         bottom_function:
           name: Bottom rocker (buttons 2 and 4) function
-          description: What the bottom rocker controls. Fill in the matching inputs in its section below.
+          description: What the bottom rocker controls. Its section below shows the inputs this function uses.
           default: lights
           selector: *function-selector
 
     top_section:
       name: Top rocker (buttons 1 and 3)
       icon: mdi:arrow-up-bold-box-outline
+      visible:
+        field: top_function
+        operator: not_eq
+        value: none
       input:
         top_lights:
           name: Lights
-          description: Used by the "Lights" functions. Tap turns them on/off, hold dims them.
+          description: Tap turns them on/off, hold dims them.
           default: []
+          visible:
+            field: top_function
+            operator: in
+            value:
+              - lights
+              - lights_devices
           selector:
             entity:
               multiple: true
@@ -94,8 +105,14 @@ blueprint:
                 - domain: light
         top_devices:
           name: On/off devices
-          description: Used by the "on/off devices" functions. Tap or hold turns them on/off.
+          description: Tap or hold turns them on/off.
           default: []
+          visible:
+            field: top_function
+            operator: in
+            value:
+              - lights_devices
+              - devices
           selector: &devices-selector
             entity:
               multiple: true
@@ -113,43 +130,66 @@ blueprint:
                     - siren
         top_tap_on:
           name: Custom - tap I (button 1)
-          description: Used by the "Custom actions" function.
           default: []
+          visible:
+            field: top_function
+            value: custom
           selector:
             action: {}
         top_tap_off:
           name: Custom - tap O (button 3)
-          description: Used by the "Custom actions" function.
           default: []
+          visible:
+            field: top_function
+            value: custom
           selector:
             action: {}
         top_hold_on:
           name: Custom - hold I (button 1)
-          description: Used by the "Custom actions" function. Runs once when the hold starts.
+          description: Runs once when the hold starts.
           default: []
+          visible:
+            field: top_function
+            value: custom
           selector:
             action: {}
         top_hold_off:
           name: Custom - hold O (button 3)
-          description: Used by the "Custom actions" function. Runs once when the hold starts.
+          description: Runs once when the hold starts.
           default: []
+          visible:
+            field: top_function
+            value: custom
           selector:
             action: {}
         top_hold_release:
           name: Custom - release after a hold
-          description: Used by the "Custom actions" function. Runs when a held button is released.
+          description: Runs when a held button is released.
           default: []
+          visible:
+            field: top_function
+            value: custom
           selector:
             action: {}
 
     bottom_section:
       name: Bottom rocker (buttons 2 and 4)
       icon: mdi:arrow-down-bold-box-outline
+      visible:
+        field: bottom_function
+        operator: not_eq
+        value: none
       input:
         bottom_lights:
           name: Lights
-          description: Used by the "Lights" functions. Tap turns them on/off, hold dims them.
+          description: Tap turns them on/off, hold dims them.
           default: []
+          visible:
+            field: bottom_function
+            operator: in
+            value:
+              - lights
+              - lights_devices
           selector:
             entity:
               multiple: true
@@ -157,37 +197,56 @@ blueprint:
                 - domain: light
         bottom_devices:
           name: On/off devices
-          description: Used by the "on/off devices" functions. Tap or hold turns them on/off.
+          description: Tap or hold turns them on/off.
           default: []
+          visible:
+            field: bottom_function
+            operator: in
+            value:
+              - lights_devices
+              - devices
           selector: *devices-selector
         bottom_tap_on:
           name: Custom - tap I (button 2)
-          description: Used by the "Custom actions" function.
           default: []
+          visible:
+            field: bottom_function
+            value: custom
           selector:
             action: {}
         bottom_tap_off:
           name: Custom - tap O (button 4)
-          description: Used by the "Custom actions" function.
           default: []
+          visible:
+            field: bottom_function
+            value: custom
           selector:
             action: {}
         bottom_hold_on:
           name: Custom - hold I (button 2)
-          description: Used by the "Custom actions" function. Runs once when the hold starts.
+          description: Runs once when the hold starts.
           default: []
+          visible:
+            field: bottom_function
+            value: custom
           selector:
             action: {}
         bottom_hold_off:
           name: Custom - hold O (button 4)
-          description: Used by the "Custom actions" function. Runs once when the hold starts.
+          description: Runs once when the hold starts.
           default: []
+          visible:
+            field: bottom_function
+            value: custom
           selector:
             action: {}
         bottom_hold_release:
           name: Custom - release after a hold
-          description: Used by the "Custom actions" function. Runs when a held button is released.
+          description: Runs when a held button is released.
           default: []
+          visible:
+            field: bottom_function
+            value: custom
           selector:
             action: {}
 

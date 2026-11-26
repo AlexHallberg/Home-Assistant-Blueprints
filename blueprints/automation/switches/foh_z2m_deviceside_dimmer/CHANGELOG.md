@@ -1,5 +1,11 @@
 # Changelog
 
+## v2026.11.3 - 2026-11-26
+
+- Changed: each rocker's section shows only the inputs its function uses, and is hidden when the
+  rocker is not used. Uses blueprint input visibility, so Home Assistant 2026.11 or newer is now
+  required. Inputs and behaviour are unchanged.
+
 ## v2026.11.2 - 2026-11-26
 
 - Added: a function for each rocker, chosen at the top: Lights (default, as before), Lights and
