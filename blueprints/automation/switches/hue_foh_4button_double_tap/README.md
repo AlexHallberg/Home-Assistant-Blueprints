@@ -77,4 +77,5 @@ Because of that, the double-click decision needs no helpers.
 
 - Home Assistant 2024.10 or newer.
 - The switch must be paired with a Hue bridge and added through the Hue integration.
-  Switches added through Zigbee2MQTT or ZHA are not supported.
+  Switches added through ZHA are not supported. For Zigbee2MQTT, see
+  [Friends of Hue Z2M dimmer (DeviceSide)](../foh_z2m_deviceside_dimmer/).

@@ -1,0 +1,210 @@
+blueprint:
+  name: Friends of Hue Z2M dimmer (DeviceSide)
+  description: >-
+    Version v2026.11.0. See the
+    [changelog](https://github.com/AlexHallberg/Home-Assistant-Blueprints/blob/main/blueprints/automation/switches/foh_z2m_deviceside_dimmer/CHANGELOG.md).
+
+
+    Turns a Friends of Hue switch (EnOcean PTM 215Z) paired to Zigbee2MQTT
+    into a two-rocker light dimmer (two horizontal rockers, I on the left and
+    O on the right). Tap I to turn the rocker's lights on and O to turn them
+    off. Hold I or O to dim up or down smoothly on the bulb itself with
+    DeviceSide; releasing the button stops the dim.
+
+
+    Requires the DeviceSide integration (HACS). Target lights must come from an
+    integration DeviceSide supports (Zigbee2MQTT, Hue, ZHA, Shelly, Matter).
+  author: Alexander Hallberg (https://github.com/AlexHallberg)
+  homeassistant:
+    min_version: 2024.10.0
+  domain: automation
+  source_url: https://raw.githubusercontent.com/AlexHallberg/Home-Assistant-Blueprints/main/blueprints/automation/switches/foh_z2m_deviceside_dimmer/foh_z2m_deviceside_dimmer.yaml
+
+  input:
+    switch_section:
+      name: Switch
+      icon: mdi:light-switch
+      input:
+        base_topic:
+          name: Zigbee2MQTT base topic
+          description: The base_topic from the Zigbee2MQTT configuration.
+          default: zigbee2mqtt
+          selector:
+            text: {}
+        friendly_name:
+          name: Switch friendly name
+          description: >-
+            The switch's friendly name in Zigbee2MQTT, for example
+            stue/foh_switch. The blueprint listens on
+            <base topic>/<friendly name>/action.
+          selector:
+            text: {}
+
+    top_section:
+      name: Top rocker (buttons 1 and 3)
+      icon: mdi:arrow-up-bold-box-outline
+      input:
+        top_lights:
+          name: Lights
+          description: Lights controlled by the top rocker. Leave empty to ignore it.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: light
+
+    bottom_section:
+      name: Bottom rocker (buttons 2 and 4)
+      icon: mdi:arrow-down-bold-box-outline
+      input:
+        bottom_lights:
+          name: Lights
+          description: Lights controlled by the bottom rocker. Leave empty to ignore it.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: light
+
+    timing_section:
+      name: Timing and dimming
+      icon: mdi:tune
+      collapsed: true
+      input:
+        hold_time:
+          name: Hold time
+          description: >-
+            A press released faster than this is a tap (on/off). Held longer,
+            it starts dimming.
+          default: 0.4
+          selector:
+            number:
+              min: 0.2
+              max: 1.5
+              step: 0.05
+              unit_of_measurement: s
+              mode: slider
+        sweep_time:
+          name: Sweep time
+          description: DeviceSide sweep time for a dim (its default is 5 s).
+          default: 5
+          selector:
+            number:
+              min: 0.5
+              max: 20
+              step: 0.5
+              unit_of_measurement: s
+              mode: slider
+        upper_limit:
+          name: Upper brightness limit
+          description: Dimming up stops here.
+          default: 100
+          selector:
+            number:
+              min: 1
+              max: 100
+              step: 1
+              unit_of_measurement: "%"
+              mode: slider
+        lower_limit:
+          name: Lower brightness limit
+          description: >-
+            Dimming down stops here. Keep it above 0 so holding the button
+            doesn't turn the lights off.
+          default: 1
+          selector:
+            number:
+              min: 0
+              max: 99
+              step: 1
+              unit_of_measurement: "%"
+              mode: slider
+
+mode: restart
+max_exceeded: silent
+
+trigger_variables:
+  base_topic: !input base_topic
+  friendly_name: !input friendly_name
+
+triggers:
+  - id: "1"
+    alias: Button 1 (top rocker, I) pressed
+    trigger: mqtt
+    topic: "{{ base_topic }}/{{ friendly_name }}/action"
+    payload: press_1
+  - id: "2"
+    alias: Button 2 (bottom rocker, I) pressed
+    trigger: mqtt
+    topic: "{{ base_topic }}/{{ friendly_name }}/action"
+    payload: press_2
+  - id: "3"
+    alias: Button 3 (top rocker, O) pressed
+    trigger: mqtt
+    topic: "{{ base_topic }}/{{ friendly_name }}/action"
+    payload: press_3
+  - id: "4"
+    alias: Button 4 (bottom rocker, O) pressed
+    trigger: mqtt
+    topic: "{{ base_topic }}/{{ friendly_name }}/action"
+    payload: press_4
+
+variables:
+  top_lights: !input top_lights
+  bottom_lights: !input bottom_lights
+  hold_time: !input hold_time
+  sweep_time: !input sweep_time
+  upper_limit: !input upper_limit
+  lower_limit: !input lower_limit
+  button: "{{ trigger.id | int }}"
+  lights: "{{ top_lights if button in [1, 3] else bottom_lights }}"
+  direction: "{{ 'up' if button in [1, 2] else 'down' }}"
+  action_topic: "{{ base_topic }}/{{ friendly_name }}/action"
+  release_payload: "release_{{ button }}"
+
+conditions:
+  - alias: The pressed rocker has lights
+    condition: template
+    value_template: "{{ lights | count > 0 }}"
+
+actions:
+  - alias: Wait for the release to tell a tap from a hold
+    wait_for_trigger:
+      - trigger: mqtt
+        topic: "{{ action_topic }}"
+        payload: "{{ release_payload }}"
+    timeout:
+      seconds: "{{ hold_time }}"
+    continue_on_timeout: true
+  - alias: Tap or hold
+    if:
+      - alias: Released within the hold time (tap)
+        condition: template
+        value_template: "{{ wait.trigger is not none }}"
+    then:
+      - alias: Tap - turn the lights on (I) or off (O)
+        action: "light.turn_{{ 'on' if direction == 'up' else 'off' }}"
+        target:
+          entity_id: "{{ lights }}"
+    else:
+      - alias: Hold - start dimming on the bulb
+        action: "deviceside.{{ 'raise' if direction == 'up' else 'lower' }}_brightness"
+        target:
+          entity_id: "{{ lights }}"
+        data:
+          sweep_time: "{{ sweep_time }}"
+          limit: "{{ upper_limit if direction == 'up' else lower_limit }}"
+      - alias: Wait for the button to be released
+        wait_for_trigger:
+          - trigger: mqtt
+            topic: "{{ action_topic }}"
+            payload: "{{ release_payload }}"
+        timeout:
+          seconds: 30
+        continue_on_timeout: true
+      - alias: Stop dimming
+        action: deviceside.stop
+        target:
+          entity_id: "{{ lights }}"
