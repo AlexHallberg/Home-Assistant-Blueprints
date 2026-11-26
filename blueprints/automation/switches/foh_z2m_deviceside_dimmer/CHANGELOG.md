@@ -1,5 +1,11 @@
 # Changelog
 
+## v2026.11.1 - 2026-11-26
+
+- Changed: pick the switch as a device instead of typing the Zigbee2MQTT base topic and friendly
+  name. The blueprint uses the device triggers Zigbee2MQTT announces, so renaming the switch keeps
+  working. **Breaking:** automations made from v2026.11.0 need the switch selected again.
+
 ## v2026.11.0 - 2026-11-26
 
 First release.

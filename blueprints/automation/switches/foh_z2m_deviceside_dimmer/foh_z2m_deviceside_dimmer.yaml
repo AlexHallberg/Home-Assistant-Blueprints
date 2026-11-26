@@ -1,7 +1,7 @@
 blueprint:
   name: Friends of Hue Z2M dimmer (DeviceSide)
   description: >-
-    Version v2026.11.0. See the
+    Version v2026.11.1. See the
     [changelog](https://github.com/AlexHallberg/Home-Assistant-Blueprints/blob/main/blueprints/automation/switches/foh_z2m_deviceside_dimmer/CHANGELOG.md).
 
 
@@ -14,6 +14,10 @@ blueprint:
 
     Requires the DeviceSide integration (HACS). Target lights must come from an
     integration DeviceSide supports (Zigbee2MQTT, Hue, ZHA, Shelly, Matter).
+
+
+    Uses the device triggers Zigbee2MQTT announces for the switch. Zigbee2MQTT announces each
+    action the first time it sees it, so press and release every button once after pairing.
   author: Alexander Hallberg (https://github.com/AlexHallberg)
   homeassistant:
     min_version: 2024.10.0
@@ -25,20 +29,15 @@ blueprint:
       name: Switch
       icon: mdi:light-switch
       input:
-        base_topic:
-          name: Zigbee2MQTT base topic
-          description: The base_topic from the Zigbee2MQTT configuration.
-          default: zigbee2mqtt
+        switch_device:
+          name: Friends of Hue switch
+          description: The switch device, added through Zigbee2MQTT.
           selector:
-            text: {}
-        friendly_name:
-          name: Switch friendly name
-          description: >-
-            The switch's friendly name in Zigbee2MQTT, for example
-            stue/foh_switch. The blueprint listens on
-            <base topic>/<friendly name>/action.
-          selector:
-            text: {}
+            device:
+              filter:
+                - integration: mqtt
+                  manufacturer: EnOcean
+              multiple: false
 
     top_section:
       name: Top rocker (buttons 1 and 3)
@@ -125,31 +124,37 @@ blueprint:
 mode: restart
 max_exceeded: silent
 
-trigger_variables:
-  base_topic: !input base_topic
-  friendly_name: !input friendly_name
-
+# Zigbee2MQTT device triggers, matched by device, type and subtype (no discovery_id needed
+# since Home Assistant 2024.2), so only the device has to be picked.
 triggers:
   - id: "1"
     alias: Button 1 (top rocker, I) pressed
-    trigger: mqtt
-    topic: "{{ base_topic }}/{{ friendly_name }}/action"
-    payload: press_1
+    trigger: device
+    domain: mqtt
+    device_id: !input switch_device
+    type: action
+    subtype: press_1
   - id: "2"
     alias: Button 2 (bottom rocker, I) pressed
-    trigger: mqtt
-    topic: "{{ base_topic }}/{{ friendly_name }}/action"
-    payload: press_2
+    trigger: device
+    domain: mqtt
+    device_id: !input switch_device
+    type: action
+    subtype: press_2
   - id: "3"
     alias: Button 3 (top rocker, O) pressed
-    trigger: mqtt
-    topic: "{{ base_topic }}/{{ friendly_name }}/action"
-    payload: press_3
+    trigger: device
+    domain: mqtt
+    device_id: !input switch_device
+    type: action
+    subtype: press_3
   - id: "4"
     alias: Button 4 (bottom rocker, O) pressed
-    trigger: mqtt
-    topic: "{{ base_topic }}/{{ friendly_name }}/action"
-    payload: press_4
+    trigger: device
+    domain: mqtt
+    device_id: !input switch_device
+    type: action
+    subtype: press_4
 
 variables:
   top_lights: !input top_lights
@@ -161,20 +166,41 @@ variables:
   button: "{{ trigger.id | int }}"
   lights: "{{ top_lights if button in [1, 3] else bottom_lights }}"
   direction: "{{ 'up' if button in [1, 2] else 'down' }}"
-  action_topic: "{{ base_topic }}/{{ friendly_name }}/action"
-  release_payload: "release_{{ button }}"
 
 conditions:
   - alias: The pressed rocker has lights
     condition: template
     value_template: "{{ lights | count > 0 }}"
 
+# A device trigger's subtype can't be templated, so the waits listen for every button's release.
+# Only the pressed button's release can arrive: a press on any other button restarts the run first.
 actions:
   - alias: Wait for the release to tell a tap from a hold
-    wait_for_trigger:
-      - trigger: mqtt
-        topic: "{{ action_topic }}"
-        payload: "{{ release_payload }}"
+    wait_for_trigger: &any_release
+      - alias: Button 1 released
+        trigger: device
+        domain: mqtt
+        device_id: !input switch_device
+        type: action
+        subtype: release_1
+      - alias: Button 2 released
+        trigger: device
+        domain: mqtt
+        device_id: !input switch_device
+        type: action
+        subtype: release_2
+      - alias: Button 3 released
+        trigger: device
+        domain: mqtt
+        device_id: !input switch_device
+        type: action
+        subtype: release_3
+      - alias: Button 4 released
+        trigger: device
+        domain: mqtt
+        device_id: !input switch_device
+        type: action
+        subtype: release_4
     timeout:
       seconds: "{{ hold_time }}"
     continue_on_timeout: true
@@ -197,10 +223,7 @@ actions:
           sweep_time: "{{ sweep_time }}"
           limit: "{{ upper_limit if direction == 'up' else lower_limit }}"
       - alias: Wait for the button to be released
-        wait_for_trigger:
-          - trigger: mqtt
-            topic: "{{ action_topic }}"
-            payload: "{{ release_payload }}"
+        wait_for_trigger: *any_release
         timeout:
           seconds: 30
         continue_on_timeout: true
