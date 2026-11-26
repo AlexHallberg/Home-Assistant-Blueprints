@@ -1,0 +1,177 @@
+blueprint:
+  name: Auto-import blueprints from GitHub
+  description: >-
+    Version v2026.11.0. See the
+    [changelog](https://github.com/AlexHallberg/Home-Assistant-Blueprints/blob/main/blueprints/automation/system/blueprint_auto_import/CHANGELOG.md).
+
+
+    Once a day, imports every automation and script blueprint in a GitHub repository that is not in
+    Home Assistant yet, so new blueprints appear without clicking an import button. Updates to
+    blueprints already here stay with Spook's update entities.
+
+
+    A blueprint counts as already here when an update entity has its name as title, which is what
+    [Spook](https://spook.boo/blueprint/) gives every imported blueprint. A persistent notification
+    names what was imported; a run that finds nothing new is silent.
+
+
+    **Needs** Spook and two `rest_command` entries in `configuration.yaml`, set up once per instance.
+    See the
+    [README](https://github.com/AlexHallberg/Home-Assistant-Blueprints/blob/main/blueprints/automation/system/blueprint_auto_import/README.md).
+  author: Alexander Hallberg (https://github.com/AlexHallberg)
+  homeassistant:
+    min_version: 2026.11.0
+  domain: automation
+  source_url: https://raw.githubusercontent.com/AlexHallberg/Home-Assistant-Blueprints/main/blueprints/automation/system/blueprint_auto_import/blueprint_auto_import.yaml
+
+  input:
+    repository:
+      name: GitHub repository
+      description: The repository to import from, as `owner/name`.
+      default: AlexHallberg/Home-Assistant-Blueprints
+      selector:
+        text: {}
+
+    branch:
+      name: Branch
+      description: The branch to read the blueprints from.
+      default: main
+      selector:
+        text: {}
+
+    import_time:
+      name: Time
+      description: When to look for new blueprints every day.
+      default: "05:00:00"
+      selector:
+        time: {}
+
+mode: single
+
+triggers:
+  - id: Daily import
+    trigger: time
+    at: !input import_time
+
+variables:
+  repository: !input repository
+  branch: !input branch
+  raw_base: "https://raw.githubusercontent.com/{{ repository }}/{{ branch }}/"
+
+actions:
+  - alias: Get the repository's file list from GitHub
+    action: rest_command.blueprint_auto_import_tree
+    data:
+      repository: "{{ repository }}"
+      branch: "{{ branch }}"
+    response_variable: tree_response
+
+  - alias: Stop if GitHub did not return a file list
+    if:
+      - alias: The response is not a file list
+        condition: template
+        value_template: >-
+          {{ tree_response.status != 200
+             or 'tree' not in (tree_response.content if tree_response.content is mapping else {}) }}
+    then:
+      - alias: Log the failure as an error
+        action: system_log.write
+        data:
+          level: error
+          logger: blueprint_auto_import
+          message: >-
+            Could not get the file list of {{ repository }} ({{ branch }}) from GitHub:
+            status {{ tree_response.status }}.
+      - alias: Stop the run
+        stop: GitHub did not return a file list
+        error: true
+
+  - alias: List the blueprint files and the blueprints already here
+    variables:
+      blueprint_paths: >-
+        {{ tree_response.content.tree
+           | selectattr('type', 'eq', 'blob')
+           | map(attribute='path')
+           | select('match', '^blueprints/(automation|script)/.+[.]yaml$')
+           | list }}
+      known_names: >-
+        {{ states.update
+           | selectattr('attributes.title', 'defined')
+           | map(attribute='attributes.title')
+           | list }}
+      notification_id: "blueprint_auto_import_{{ now().timestamp() | int }}"
+      imported: []
+      unreadable: []
+
+  - alias: Import each blueprint that is not here yet
+    repeat:
+      for_each: "{{ blueprint_paths }}"
+      sequence:
+        - alias: Fetch the blueprint file
+          action: rest_command.blueprint_auto_import_file
+          data:
+            url: "{{ raw_base }}{{ repeat.item }}"
+          response_variable: blueprint_file
+
+        - alias: Read the blueprint's name
+          variables:
+            blueprint_name: >-
+              {%- set text = blueprint_file.content
+                    if blueprint_file.status == 200 and blueprint_file.content is string else '' -%}
+              {%- set found = text | regex_findall('(?m)^  name: *(.+)$') -%}
+              {%- set name = (found | first | trim) if found else '' -%}
+              {%- if name[:1] in ['"', "'"] and name[-1:] == name[:1] -%}
+                {%- set name = name[1:-1] -%}
+              {%- endif -%}
+              {{ name }}
+
+        - alias: Import the blueprint if it is new
+          choose:
+            - alias: The name could not be read
+              conditions:
+                - alias: No blueprint name in the file
+                  condition: template
+                  value_template: "{{ blueprint_name | string | length == 0 }}"
+              sequence:
+                - alias: Remember the file as unreadable
+                  variables:
+                    unreadable: "{{ unreadable + [repeat.item] }}"
+
+            - alias: No update entity has this name
+              conditions:
+                - alias: The name is not the title of any update entity
+                  condition: template
+                  value_template: "{{ blueprint_name | string not in known_names }}"
+              sequence:
+                - alias: Import the blueprint with Spook
+                  action: blueprint.import
+                  data:
+                    url: "{{ raw_base }}{{ repeat.item }}"
+                - alias: Remember the blueprint as imported
+                  variables:
+                    imported: "{{ imported + [blueprint_name | string] }}"
+                # Updated after every import, so it stays true if a later import fails and stops the run.
+                - alias: Notify which blueprints were imported
+                  action: persistent_notification.create
+                  data:
+                    notification_id: "{{ notification_id }}"
+                    title: Blueprints imported
+                    message: |-
+                      Imported from {{ repository }} ({{ branch }}):
+
+                      - {{ imported | join('\n- ') }}
+
+  - alias: Report files whose blueprint name could not be read
+    if:
+      - alias: Some files could not be read
+        condition: template
+        value_template: "{{ unreadable | count > 0 }}"
+    then:
+      - alias: Log the unreadable files as an error
+        action: system_log.write
+        data:
+          level: error
+          logger: blueprint_auto_import
+          message: >-
+            Could not read the blueprint name of {{ unreadable | join(', ') }} in
+            {{ repository }} ({{ branch }}), so they were not imported.
