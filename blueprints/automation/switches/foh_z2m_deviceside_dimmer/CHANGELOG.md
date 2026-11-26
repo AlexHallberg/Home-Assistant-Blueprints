@@ -1,5 +1,14 @@
 # Changelog
 
+## v2026.11.2 - 2026-11-26
+
+- Added: a function for each rocker, chosen at the top: Lights (default, as before), Lights and
+  on/off devices, On/off devices, Custom actions (tap I/O, hold I/O and release after a hold) or
+  Not used. Existing automations keep working unchanged.
+- Changed: anything that can't dim (an on/off-only light or an on/off device) treats a hold like a
+  tap, so hold I turns it on and hold O turns it off. Only dimmable lights are sent to DeviceSide.
+- Fixed: a failed dim call no longer ends the run before the stop is sent.
+
 ## v2026.11.1 - 2026-11-26
 
 - Changed: pick the switch as a device instead of typing the Zigbee2MQTT base topic and friendly

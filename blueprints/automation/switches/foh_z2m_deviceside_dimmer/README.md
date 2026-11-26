@@ -1,9 +1,9 @@
 # Friends of Hue Z2M dimmer (DeviceSide)
 
 Turns a Friends of Hue switch (EnOcean PTM 215Z) paired to Zigbee2MQTT as a Green Power device
-into a two-rocker light dimmer. The dimming runs on the bulb through
-[DeviceSide](https://github.com/DeviceSide/DeviceSide), so it stays smooth and doesn't depend on
-Home Assistant sending repeated brightness steps.
+into a two-rocker controller. Each rocker can dim lights, switch on/off devices, or run your own
+actions. The dimming runs on the bulb through [DeviceSide](https://github.com/DeviceSide/DeviceSide),
+so it stays smooth and doesn't depend on Home Assistant sending repeated brightness steps.
 
 For a Friends of Hue switch connected through the Hue bridge instead, see
 [Friends of Hue pairs](../hue_foh_4button_pairs/) or
@@ -19,22 +19,46 @@ For a Friends of Hue switch connected through the Hue bridge instead, see
 1. Pair the switch in Zigbee2MQTT, then press and release each of its four buttons once.
    Zigbee2MQTT announces a button action to Home Assistant the first time it sees it, so an
    action that has never happened has no trigger yet.
-2. Create an automation from the blueprint, pick the switch, and choose the lights for each rocker.
+2. Create an automation from the blueprint and pick the switch.
+3. Choose each rocker's function at the top, then fill in the matching inputs in that rocker's
+   section.
 
-## Behaviour
+## Buttons
 
 The switch has two horizontal rockers, each with I on the left and O on the right.
 
-| Button | Position | Tap | Hold |
-| --- | --- | --- | --- |
-| 1 | Top rocker, I (left) | Top lights on | Dim top lights up |
-| 3 | Top rocker, O (right) | Top lights off | Dim top lights down |
-| 2 | Bottom rocker, I (left) | Bottom lights on | Dim bottom lights up |
-| 4 | Bottom rocker, O (right) | Bottom lights off | Dim bottom lights down |
+| Button | Position |
+| --- | --- |
+| 1 | Top rocker, I (left) |
+| 3 | Top rocker, O (right) |
+| 2 | Bottom rocker, I (left) |
+| 4 | Bottom rocker, O (right) |
 
-A press released within the hold time (0.4 s by default) counts as a tap. A longer press starts
-`deviceside.raise_brightness` or `deviceside.lower_brightness`, and the release calls
-`deviceside.stop`. Leave a rocker's lights empty to ignore it.
+A press released within the hold time (0.4 s by default) counts as a tap; a longer press is a hold.
+
+## Functions
+
+Each rocker has its own function:
+
+| Function | Tap I / O | Hold I / O |
+| --- | --- | --- |
+| Lights (default) | Lights on / off | Dim up / down on the bulb; releasing stops the dim |
+| Lights and on/off devices | Lights and devices on / off | Lights dim up / down; devices on / off |
+| On/off devices | Devices on / off | Devices on / off |
+| Custom actions | Your tap I / tap O action | Your hold I / hold O action, then your release action |
+| Not used | Nothing | Nothing |
+
+On/off devices can be switches, plugs, input booleans, fans, lights, covers, valves, media players,
+climate, humidifiers and sirens. They are switched with `homeassistant.turn_on` / `turn_off`, so a
+cover opens and closes.
+
+## Lights that can't dim
+
+A light counts as dimmable when it supports a color mode other than on/off. Anything that can't dim,
+whether an on/off-only light or an on/off device, treats a hold like a tap: hold I turns it on and
+hold O turns it off. Lights that can dim on the same rocker still dim. If a dim call fails (for
+example, a light from an integration DeviceSide doesn't support), the run carries on, waits for the
+release and still sends the stop.
 
 ## Requirements
 
@@ -43,7 +67,7 @@ A press released within the hold time (0.4 s by default) counts as a tap. A long
 - The switch paired in Zigbee2MQTT with the Home Assistant integration enabled. The blueprint uses
   the device triggers Zigbee2MQTT announces for it, so they must not be turned off for the switch
   (its `homeassistant: device_automation` option).
-- Target lights from an integration DeviceSide supports. For a Hue room, use the native Hue group
+- Lights to dim from an integration DeviceSide supports. For a Hue room, use the native Hue group
   entity rather than a Home Assistant light group so the room dims as one.
 
 ## Notes
