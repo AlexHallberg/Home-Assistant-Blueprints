@@ -1,5 +1,75 @@
 # Home Assistant - Auto update (scheduled)
 
+> [!NOTE]
+> This is a fork of [ha_auto_update_scheduled](https://github.com/edwardtfn/ha_auto_update_scheduled)
+> by [Edward Firmo](https://github.com/edwardtfn), imported in Home Assistant as **Home Assistant Auto-update**.
+> It is provided as is, without support. Report problems with it in
+> [this repository's issues](https://github.com/AlexHallberg/Home-Assistant-Blueprints/issues), not to the original author.
+> The rest of this README is upstream's; this section lists what the fork changes.
+
+## This fork
+
+Current version: **v2026.12.0**, based on upstream v2026.12.0. See [CHANGELOG.md](CHANGELOG.md) and
+[UPSTREAM.md](UPSTREAM.md).
+
+- **No schedule means "install whenever".** Leave the schedule entity and the additional schedule
+  entities empty to install updates as soon as they are found. (Upstream never opens the window
+  without a schedule entity, so nothing is installed.)
+- **A minimum patch version per update type.** `core_os_minimum_patch_version`,
+  `firmware_minimum_patch_version` and `general_minimum_patch_version` replace upstream's single
+  `minimum_patch_version`. For example, hold Core back until `x.y.2` while installing HACS and add-on
+  updates straight away, in one automation.
+- **Left-over "Update Process Started" toggle.** A run only resumes when it was started by a restart or
+  a reload and the toggle turned on within the last 6 hours. A toggle left on by a run that did not
+  finish is reset, and the run makes its backup as a new run.
+- **Install log.** An optional log file with what each run found and installed, backups, restarts and
+  errors, see below.
+- **Quiet overlaps.** Triggers that fire while a run is going are dropped without an
+  "Already running" warning.
+
+### Install log
+
+An optional plain-text log file. Runs with nothing to update write nothing.
+
+```text
+2026-10-16 18:08:07 [Auto Update Home Assistant] Found 2 updates:
+  - ESPHome: 2026.9.3 -> 2026.10.0
+  - Mushroom: 4.5.0 -> 4.6.0
+2026-10-16 18:09:12 [Auto Update Home Assistant] Backup completed
+2026-10-16 18:09:13 [Auto Update Home Assistant] Installing ESPHome: 2026.9.3 -> 2026.10.0
+2026-10-16 18:11:40 [Auto Update Home Assistant] Installed ESPHome: 2026.9.3 -> 2026.10.0
+2026-10-16 18:11:41 [Auto Update Home Assistant] Installing Mushroom: 4.5.0 -> 4.6.0
+2026-10-16 18:31:41 [Auto Update Home Assistant] ERROR: Mushroom 4.5.0 -> 4.6.0 did not finish within 1200 seconds (installed version is now 4.5.0)
+2026-10-16 18:31:45 [Auto Update Home Assistant] ERROR: 1 update not installed:
+  - Mushroom: 4.5.0 -> 4.6.0
+2026-10-16 18:31:45 [Auto Update Home Assistant] Finished: 1 of 2 updates installed
+```
+
+Errors and warnings can also be copied to a separate error log file. The summary is written before
+this automation restarts Home Assistant (for example for a HACS update). An update that restarts Home
+Assistant by itself (Core, OS) ends the run before the summary; the last entry is then its
+`Installing ...` line, and the run after the restart logs the rest.
+
+Setup:
+
+1. Allow Home Assistant to write files in the config folder by adding this to `configuration.yaml`,
+   then restart:
+
+   ```yaml
+   homeassistant:
+     allowlist_external_dirs:
+       - /config
+   ```
+
+   This lets file-based integrations read and write anything in `/config`. To keep it narrower, allow
+   a subfolder such as `/config/logs` instead and put the log files there.
+
+2. Add the **File** integration under *Settings > Devices & Services*, choose
+   **Set up a notification service**, and enter a path such as `/config/auto_update.log`.
+   Leave **Timestamp** off; the blueprint writes its own. Repeat for an error log if you want one.
+
+3. In the automation, open **Install log (optional)** and select the file notify entities.
+
 ## What is this?
 
 A Home Assistant blueprint to assist keeping the system automatically updated with the latest version of it's multiple components.
@@ -58,7 +128,7 @@ If one of the updates forces HA to reboot, the automation will restart after the
 
 Just click in the following button and follow it's steps:
 
-[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fedwardtfn%2Fha_auto_update_scheduled%2Fmain%2Fauto_update_scheduled.yaml)
+[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2FAlexHallberg%2FHome-Assistant-Blueprints%2Fmain%2Fblueprints%2Fautomation%2Fsystem%2Fauto_update_scheduled%2Fauto_update_scheduled.yaml)
 
 ### Manual
 

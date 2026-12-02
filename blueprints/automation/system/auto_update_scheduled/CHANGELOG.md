@@ -3,6 +3,48 @@
 Versions before v2026.10.0 are upstream releases; see the
 [upstream commit log](https://github.com/edwardtfn/ha_auto_update_scheduled/commits/main).
 
+## v2026.12.0 - 2026-12-02
+
+Rebuilt on upstream v2026.12.0 (`0fe4dfb`), with the fork's own changes re-applied on top.
+See [UPSTREAM.md](UPSTREAM.md) for what differs from upstream.
+
+From upstream v2026.11.0 to v2026.12.0:
+
+- Fixed: a failed or hanging update is no longer retried for the rest of the window, which
+  kept Core and OS updates from ever running.
+- Fixed: Home Assistant is only restarted inside the schedule, in out-of-schedule mode, or
+  after this run installed something. A run started by a finished backup could restart
+  Home Assistant at any time when a restart was pending.
+- Fixed: the pre-update actions run before an actual restart, not only when the restart was
+  skipped.
+- Fixed: the post-update actions only run after something was installed, or when a run
+  resumes after a restart, and no longer on every Home Assistant start or finished backup.
+- Fixed: the "Update process started" helper is turned on when the updates start (after the
+  backup) and off before the post-update actions, and stays on until a restart stops the run.
+- Fixed: a run resumed after a restart is no longer blocked by the day-of-month range, and
+  updates that time out but finish later count as installed.
+- Fixed: excluded firmware updates, and the update modes and minimum patch versions for
+  out-of-schedule entities, are respected. Out-of-schedule runs no longer install pending
+  Core and OS updates outside the window.
+- Added: restarts required by Marketplace integrations (Home Assistant 2026.11+) are
+  detected.
+- Added: a persistent notification when the backup mode needs a sensor that is not set.
+- Added: "Minor and patches (skip major)" update mode.
+- Added: optional additional schedule entities (schedules, toggles, binary sensors, switches)
+  that also open the update window, for example to update on demand.
+
+Fork changes:
+
+- Fixed: with no schedule entity set, upstream v2026.11.1 and later never installed anything.
+  An empty schedule again means updates are installed whenever they are found.
+- Changed: conditions and actions no longer all have a name; traces show upstream's step names.
+  This keeps the fork close enough to upstream to merge its releases.
+- Changed: the fork's fix for the "Update process started" helper is replaced by upstream's,
+  and the backup is no longer skipped by a helper turned on earlier in the same run.
+- Changed: the README is upstream's, with a section on this fork.
+- Kept: per-type minimum patch versions, the install and error log, the 6-hour limit on
+  resuming, and quiet overlapping runs. Existing automations need no changes.
+
 ## v2026.10.3 - 2026-10-16
 
 - Changed: the description and file header no longer send support requests and bug reports to the
