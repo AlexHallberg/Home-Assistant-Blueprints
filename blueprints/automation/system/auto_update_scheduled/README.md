@@ -1,180 +1,160 @@
-# Home Assistant Auto-update
+# Home Assistant - Auto update (scheduled)
 
-> [!NOTE]
-> This is a fork of [ha_auto_update_scheduled](https://github.com/edwardtfn/ha_auto_update_scheduled)
-> by [Edward Firmo](https://github.com/edwardtfn). See [UPSTREAM.md](UPSTREAM.md) for details.
+## What is this?
 
-Installs Home Assistant updates automatically: Core, OS, Supervisor, add-ons, HACS, device firmware
-and anything else that shows up as an `update` entity. It can back up first, install the updates one
-by one, restart when an update needs it, and pick up where it left off after a restart.
+A Home Assistant blueprint to assist keeping the system automatically updated with the latest version of it's multiple components.
 
-Current version: **v2026.10.3**, based on upstream v2026.6.0. See [CHANGELOG.md](CHANGELOG.md).
+I’ve created a new version of my previous [Auto-update Home Assistant blueprint](https://community.home-assistant.io/t/auto-update-home-assistant/429015),
+but now based on the new [schedule helpers](https://www.home-assistant.io/blog/2022/09/07/release-20229/#new-helper-weekly-schedule) and other improvements.
+I’m using this blueprint myself.
 
-[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.][import-badge]][import]
+I understand Home Assistant wasn't considered a stable system for years,
 
-[import-badge]: https://my.home-assistant.io/badges/blueprint_import.svg
-[import]: https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2FAlexHallberg%2FHome-Assistant-Blueprints%2Fmain%2Fblueprints%2Fautomation%2Fsystem%2Fauto_update_scheduled%2Fauto_update_scheduled.yaml
+I still think you should understand the benefits and risks of auto-updating, so I keep suggesting you to take a look on those discussions:
 
-> [!WARNING]
-> Auto-updating can break things. Make sure you have working backups, and read the
-> [community discussion](https://community.home-assistant.io/t/how-to-keep-everything-automatically-up-to-date/288938)
-> about the risks before you turn it on.
+- [How to keep everything automatically up to date? - Configuration - Home Assistant Community (home-assistant.io)](https://community.home-assistant.io/t/how-to-keep-everything-automatically-up-to-date/288938)
+- [Auto Update feature for Core/Supervisor - Feature Requests - Home Assistant Community (home-assistant.io)](https://community.home-assistant.io/t/auto-update-feature-for-core-supervisor/412783)
+- If you don’t want an auto-update, you might like this blueprint for notifications of new updates:
+  [Update notifications (Core, OS, Addons, HACS, etc)](https://community.home-assistant.io/t/update-notifications-core-os-addons-hacs-etc/409161)
 
-## What this fork adds
+Please provide feedback.
+This is based on my other blueprint, just changing the items related to the schedule, so I believe the update mechanism itself is quite well tested,
+but you know, there are always new ideas or new use cases that we never though about, so let me know your ideas, issues and concerns… :relaxed:
 
-- **Named steps in traces.** Every condition and action has a name, so a trace shows *why* a run
-  stopped ("Updates are not paused", "Backup confirmed by a new timestamp") instead of
-  "If any of 5 conditions matches".
-- **Install log.** An optional log file with what each run found and installed, backups, restarts
-  and errors. See [Install log](#install-log).
-- **A minimum patch version per update type.** For example, hold Core back until `x.y.2` while
-  installing HACS and add-on updates straight away, in one automation.
-- **Working resume after a restart.** Upstream's "Update process started" toggle check never
-  matched, so resuming after a restart was not detected and backups could be skipped.
+## Important notes
 
-## How a run works
+### Supervisor update
 
-The automation starts when an update appears, when Home Assistant starts, when automations are
-reloaded, on a new day, or when the schedule turns on. It then:
+The update of HA Supervisor is always set to auto-update by the system, so it will be updated out of this blueprint anyways (and the time of that update is not controlled by this blueprint).
+Please take a look into the following discussions around this:
 
-1. Checks that it may run: inside the schedule (or no schedule is set), on an allowed day of the
-   month, and not paused.
-2. Lists the pending updates, after the update modes, minimum patch versions, inclusions and
-   exclusions.
-3. Runs your pre-update actions, then makes a backup if one is due.
-4. Installs general updates, then firmware, then Core, then OS, one at a time. Anything left over is
-   installed together at the end.
-5. Restarts Home Assistant if an update needs it and restarting is enabled.
-6. Runs your post-update actions.
+- [Feature request: block supervisor auto-updates](https://community.home-assistant.io/t/feature-request-block-supervisor-auto-updates/112743)
+- [How to stop supervisor auto-update?](https://community.home-assistant.io/t/how-to-stop-supervisor-auto-update/132271)
+- [How to stop supervisor's auto update?](https://community.home-assistant.io/t/how-to-stop-supervisors-auto-update/173017)
 
-### Schedule
+### Add-ons auto-update on the UI
 
-With a **schedule entity** set, new update runs only start while it is on. Leave it empty to install
-updates whenever they are found. **Out of schedule entities** are always updated as soon as an update
-appears, even outside the schedule.
+All the standard add-ons of Home Assistant supports to set “Auto-update” thru the UI.
+If that is enabled, this blueprint cannot guarantee the time of running the updates for that specific add-on (as it is controlled outside this blueprint).
 
-### Resuming after a restart
+### HACS update
 
-Core and OS updates restart Home Assistant in the middle of a run. To continue afterwards, set the
-**"Update process started" toggle** to an `input_boolean` helper. The run turns it on at the start and
-off at the end. When Home Assistant starts with the toggle on, the run resumes: it skips the
-pre-update actions and the backup, since those already ran, and installs the rest.
+At this moment (2022-09-10), HACS updates are not released, but it is an experimental feature, so, if you enable HACS to use its experimental features, this blueprint will include HACS updates automatically.
 
-A toggle left on for more than 6 hours, or found on by a run that was not started by a restart or
-reload, is treated as left over from a run that did not finish. That run makes its backup as normal
-and writes a note to the install log.
+### Schedule helper
 
-Use a separate toggle for each automation made from this blueprint.
+You will need at least one entity indicating when the updates could start,
+usually a [schedule helper](https://www.home-assistant.io/blog/2022/09/07/release-20229/#new-helper-weekly-schedule) with the allowed time slots.
+A toggle helper, a binary sensor or a switch can be used instead of (or together with) a schedule, e.g. to start updates on demand.
 
-## Install log
+- Schedule documentation: [https://www.home-assistant.io/integrations/schedule](https://www.home-assistant.io/integrations/schedule)
 
-An optional plain-text log file. Runs with nothing to update write nothing.
+The updates will be installed one by one, while inside the schedule windows. It’s not guaranteed that the update will finish inside the schedule windows.
+If one of the updates forces HA to reboot, the automation will restart after the reboot and will resume the updates of all the remaining items while in the schedule windows.
 
-```text
-2026-10-16 18:08:07 [Auto Update Home Assistant] Found 2 updates:
-  - ESPHome: 2026.9.3 -> 2026.10.0
-  - Mushroom: 4.5.0 -> 4.6.0
-2026-10-16 18:09:12 [Auto Update Home Assistant] Backup completed
-2026-10-16 18:09:13 [Auto Update Home Assistant] Installing ESPHome: 2026.9.3 -> 2026.10.0
-2026-10-16 18:11:40 [Auto Update Home Assistant] Installed ESPHome: 2026.9.3 -> 2026.10.0
-2026-10-16 18:11:41 [Auto Update Home Assistant] Installing Mushroom: 4.5.0 -> 4.6.0
-2026-10-16 18:31:41 [Auto Update Home Assistant] ERROR: Mushroom 4.5.0 -> 4.6.0 did not finish within 1200 seconds (installed version is now 4.5.0)
-2026-10-16 18:31:45 [Auto Update Home Assistant] ERROR: 1 update not installed:
-  - Mushroom: 4.5.0 -> 4.6.0
-2026-10-16 18:31:45 [Auto Update Home Assistant] Finished: 1 of 2 updates installed
-```
+## Installing
 
-Errors and warnings can also be copied to a separate error log file.
+### Import blueprint tools in Home Assistant (easier)
 
-Setup:
+Just click in the following button and follow it's steps:
 
-1. Allow Home Assistant to write files in the config folder by adding this to `configuration.yaml`,
-   then restart:
+[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fedwardtfn%2Fha_auto_update_scheduled%2Fmain%2Fauto_update_scheduled.yaml)
 
-   ```yaml
-   homeassistant:
-     allowlist_external_dirs:
-       - /config
-   ```
+### Manual
 
-   This lets file-based integrations read and write anything in `/config`. To keep it narrower, allow
-   a subfolder such as `/config/logs` instead and put the log files there.
+1. Open Home Assistant interface
+2. Using the ***File editor*** (or ***Studio Code Server***), navigate to the `/config/blueprints/automation`, right click and then click on ***New Folder...***:
+![image](https://user-images.githubusercontent.com/94725493/193560317-750532bf-545e-4392-be94-9f6d2be79305.png)
+3. Type a name for your new folder
+4. Right click your new created folder and select ***New file...***, then name your file (make sure to end with `.yaml`).
+![image](https://user-images.githubusercontent.com/94725493/193563810-d6dc01b2-1476-432c-9c6a-aa0cd07eac58.png)
 
-2. Add the **File** integration under *Settings > Devices & Services*, choose
-   **Set up a notification service**, and enter a path such as `/config/auto_update.log`.
-   Leave **Timestamp** off; the blueprint writes its own. Repeat for an error log if you want one.
+5. Go to the edit window and past the content of this blueprint.
+6. Go to ***Developer tools*** and select the tab ***YAML***.
+7. Click on ***Automations*** and wait until it is reloaded.
+![image](https://user-images.githubusercontent.com/94725493/193564392-19875a27-72bf-425d-8883-763c8752e4ea.png)
 
-3. In the automation, open **Install log (optional)** and select the file notify entities.
+## Creating the new automation
 
-A run that ends in a restart (for example a Core update) stops before the summary line; the last
-entry is then the `Installing ...` line for the update that restarted Home Assistant.
+1. Go to ***Settings*** and ***Automations & Scenes***
+2. Click on ***+ Create automation*** button (bottom-right)
+3. Click on the ***Use a blueprint*** box to open the list of blueprints:
+![image](https://user-images.githubusercontent.com/94725493/193566186-dcfa2325-18ed-43fc-962b-31c2474ebedf.png)
+4. Select the new blueprint from the list
 
-## Inputs
+![image](https://user-images.githubusercontent.com/94725493/193566680-6668af94-ff6c-412b-8c93-a06c7268a1b5.png)
+5. Enter the inputs and hit ***Save*** (See Setting up)
 
-All inputs are optional.
+## Setting up
 
-### When
+The following inputs are supported by this blueprint:
 
-| Input | What it does |
-| ----- | ------------ |
-| Schedule entity | Runs only start while this schedule is on. Leave empty to update whenever updates are found. |
-| Earliest / latest day in the month | Only run between these days. `0` turns the check off. |
-| Out of schedule entities | Update entities installed as soon as an update appears, even outside the schedule. |
-| Pause update entities | While any of these is on, nothing is updated. |
+### Create a full backup before start the updates?
 
-### What
+Select it if you want to trigger an additional backup before starting the updates.
 
-| Input | What it does |
-| ----- | ------------ |
-| Update mode (core and OS, firmware, general) | **All**, **Patches only** (`x.y.0` to `x.y.3`, not `x.y` to `x.y+1`) or **Don't update**. |
-| Minimum patch version (core and OS, firmware, general) | Skip an update until its patch number reaches this value. `2` skips `x.y.0` and `x.y.1`. `0` turns it off. |
-| Entity inclusion mode, list and searchfilter | Limit general updates to listed entities, or to entity IDs matching a filter such as `update.esphome_`. |
-| Exclusions | Update entities that are never installed. |
+### Force Home Assistant host to restart if required by any update? <sup>*Required</sup>
 
-"General" means everything that is not Core, OS, Supervisor or device firmware: add-ons, HACS,
-integrations and so on. Supervisor follows the core and OS settings.
+This won't affect updates where a restart is automatic, but for updates requiring a manual restart (quite common on HACS) this blueprint can automatically force a restart by the end of the updates.
 
-### Backup
+### Schedule entity <sup>*Required</sup>
 
-| Input | What it does |
-| ----- | ------------ |
-| Create a backup before starting the updates? | **Never**, **Always**, or **When no recent backup is detected**. Uses your automatic backup settings. |
-| Backup state sensor | `sensor.backup_backup_manager_state`. Used to wait for a running backup and to confirm the new one. |
-| Last successful automatic backup sensor | `sensor.backup_last_successful_automatic_backup`. Needed for the "no recent backup" mode. |
-| Maximum backup age | How old the last backup may be before a new one is made. Default 1 day. |
-| Backup timeout | How long to wait for a backup to finish, in minutes. |
+You can create a Schedule under Settings > Devices & Services > Helpers.
 
-### Actions
+- The schedule windows will define when an update will start.
+  It is possible that a backup, an update or a restart process finishes after the schedule window, but new updates won't start outside the schedule windows.
+- For more information about Helpers, please refer to the [Home Assistant docs](https://www.home-assistant.io/integrations/schedule).
 
-| Input | What it does |
-| ----- | ------------ |
-| Pre-update actions | Run before the backup and updates. Not run again when resuming after a restart. |
-| Pre-restart actions | Run before a restart that is skipped because the configuration check failed. |
-| Post-update actions | Run after the updates. A run that ends in a restart does not get here. |
-| Step actions | Run at each step: starting, backup, update progress, errors, restart, done. |
+### Additional schedule entities <sup>*Optional</sup>
 
-The variables `updates_list` (updates found when the run started) and `updates_pending` (updates
-still to install) are available in these actions.
+Other entities that also open a schedule window while `on`. Updates can start while the schedule entity **or any** of these entities is `on`.
 
-### Notifications
+- Supported domains: `schedule`, `input_boolean`, `binary_sensor` and `switch`.
+- A toggle helper or a switch can be used to start the update process on demand (e.g. right after installing a new integration).
+  Turn it off afterwards, as it acts as an open schedule window while `on`.
+- If the automation is already running when it is turned on, the request is ignored; turn it off and on again once that run finishes.
 
-Send a message to a notify entity at the steps you pick: starting, backup, update progress, errors,
-restart and done. Messages are plain text. For a log file, use the [install log](#install-log)
-instead.
+### Earliest day in the month to update Home Assistant <sup>*Required</sup>
 
-### General settings
+Usually a new major version of Home Assistant is available on the begining of every month.
+Some people consider those release as not stable enough and prefer to avoid those versions, not updating the system until the mid of the month (day 15).
 
-| Input | What it does |
-| ----- | ------------ |
-| Force Home Assistant to restart if required by any update? | Restart Core or the host after updates that need a manual restart (common with HACS). |
-| Log addon progress with verbosity to the logbook? | Write every step to the logbook. |
-| "Update Process Started" toggle entity | Lets a run resume after a restart. See [Resuming after a restart](#resuming-after-a-restart). |
-| Update timeout | How long to wait for each update before moving on. Default 1200 seconds. |
+- If you select a day higher than 28 the updates won't run every month.
 
-## Things to know
+### Exclusions <sup>*Optional</sup>
 
-- **Supervisor** updates itself on Home Assistant OS, so it may update outside this automation.
-- **Add-ons** with "Auto update" turned on in their own settings are updated by Home Assistant itself,
-  not by this automation.
-- **Restart detection** recognises HACS's "restart required" notice. Other updates that need a restart
-  are not detected.
+Select the items that should NOT be included on the automated updates.
+
+- Use this if you want to keep some add-on on an specific version and avoid auto-updates to it.
+
+### Pre-update actions <sup>*Optional</sup>
+
+Actions to execute before the backup or any update starts.
+You can use this to send notifications, turn on/off devices or activate scenes before starting the updates.
+
+- Please be aware that all actions will run right before the update process, which can happens over-night. Take this in account when selecting your actions.
+- The variable `{{ pending_updates }}` is available for your automations and contains the list of pending updates.
+
+### Post-update actions <sup>*Optional</sup>
+
+Actions to execute AFTER the update process finishes.
+You can use this to send notifications, turn on/off devices or activate scenes after applying the updates.
+
+- Please be aware that all actions will run right before the update process, which can happens over-night. Take this in account when selecting your actions.
+- The variable `{{ pending_updates }}` is available for your automations and contains the list of pending updates.
+- These actions only run when at least one update was installed, or when a run resumes after a restart.
+  When this automation forces a restart, they run after the restart if the *"Update Process Started" toggle entity* is set, or right before the restart otherwise.
+- **IMPORTANT!** Some updates will automatically restart Home Assistant, causing the automation to interrupt before finishing.
+  Set the *"Update Process Started" toggle entity* to resume the update process after the restart and run the post-update actions by the end of it.
+  Without it, the post-update actions are not executed after a restart.
+
+### Pause update entities <sup>*Optional</sup>
+
+You can select one or more entities to pause the updates. If any of the selected entities is "On" or "True" the system won't be updated on the schedule time.
+You can use this to hold your updates when you have a party at home, or when you are on vacations and don't want to be concerned about updates on Home Assistant.
+
+![image](https://user-images.githubusercontent.com/94725493/193578971-5981aa3b-06bc-4ceb-ae2a-f3149d8ad350.png)
+
+### Changes log
+
+Please take a look on the [log of commits](https://github.com/edwardtfn/ha_auto_update_scheduled/commits/main).

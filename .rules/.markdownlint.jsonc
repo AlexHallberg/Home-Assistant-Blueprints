@@ -3,5 +3,6 @@
     "MD013": { "line_length": 200, "tables": false },
     // The blueprint index uses <a><img width height></a> so the import badges keep their size
     // in table cells (GitHub otherwise shrinks them in some browsers).
-    "MD033": { "allowed_elements": ["a", "img"] }
+    // The auto-update README uses <sup> for its required/optional tags.
+    "MD033": { "allowed_elements": ["a", "img", "sup"] }
 }
