@@ -1054,11 +1054,28 @@ variables:
       if (device_attr(u, 'identifiers') | first | default(""))[1] == 'supervisor' %}
         {{ u }}
     {% endfor %}
-  is_resume_after_restart: >
+  # Fork: only a run started by a restart or reload, with the helper turned on within the last
+  # resume_max_age_hours, resumes. A helper left on by a run that was cut short another way
+  # (automation edited or disabled, for example) would otherwise make the next run skip its backup.
+  resume_max_age_hours: 6
+  is_update_process_helper_on: >-
     {{
       update_process_started_entity_id | length > 0 and
       is_state(update_process_started_entity_id, "on")
     }}
+  update_process_helper_age_hours: >-
+    {% if is_update_process_helper_on %}
+      {{ ((as_timestamp(now()) - as_timestamp((expand(update_process_started_entity_id) | first).last_changed, 0)) / 3600) | round(1) }}
+    {% else %}
+      0
+    {% endif %}
+  is_resume_after_restart: >
+    {{
+      is_update_process_helper_on and
+      trigger.id in ["HA Start", "Automations reloaded"] and
+      update_process_helper_age_hours | float(0) < resume_max_age_hours
+    }}
+  is_stale_update_process_helper: "{{ is_update_process_helper_on and not is_resume_after_restart }}"
   is_monthday_in_range: >
     {{
       (now().day >= input_schedule_monthday_earliest or input_schedule_monthday_earliest == 0) and
@@ -1459,6 +1476,17 @@ action:
       update_list: '{{ updates_pending }}'
       updates_list: '{{ updates_pending }}'
       is_there_anything_to_update: '{{ updates_pending_count > 0 }}'
+
+  # Fork: turn a left-over helper off, so this run backs up as a new run and turning
+  # the helper on before the updates gives it a fresh timestamp.
+  - alias: Reset a left-over helper flag
+    if:
+      - '{{ is_stale_update_process_helper }}'
+    then:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: !input update_process_started_entity
+        continue_on_error: true
 
   - alias: Preparation  # Inform logbook and notify which update automation is running
     sequence:
