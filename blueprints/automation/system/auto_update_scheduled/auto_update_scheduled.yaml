@@ -70,6 +70,9 @@ blueprint:
             Note => The schedule windows will define when an update will start.
             It is possible that a backup, an update or a restart process finishes after the schedule window,
             but new updates won't start outside the schedule windows.
+
+            Leave this and the additional schedule entities empty to install updates
+            whenever they are found, with no schedule.
           default: []
           selector:
             entity:
@@ -859,6 +862,14 @@ trigger_variables:
       | first | default('')
     }}
   update_out_of_schedule: !input update_out_of_schedule
+  input_schedule_entity: !input schedule_entity
+  input_schedule_entities_additional: !input schedule_entities_additional
+  # With no schedule entity of either kind, updates may start whenever they are found
+  is_schedule_unset: >-
+    {{
+      input_schedule_entity | default([]) | length == 0 and
+      input_schedule_entities_additional | default([]) | length == 0
+    }}
 
 trigger:
   - id: HA Schedule based
@@ -938,9 +949,11 @@ condition:
               }}
       - condition: and
         conditions:
-          - &schedule_window_open  # Schedule entity or any additional schedule entity is on
+          - &schedule_window_open  # No schedule set, or schedule entity or any additional schedule entity is on
             condition: or
             conditions:
+              - condition: template
+                value_template: '{{ is_schedule_unset }}'
               - condition: state
                 entity_id: !input schedule_entity
                 state: 'on'
