@@ -1,6 +1,7 @@
 ####################################################################################################
 #####                        Home Assistant Auto-update on Schedule                            #####
 #####             Repository: https://github.com/edwardtfn/ha_auto_update_scheduled            #####
+#####             Fork: https://github.com/AlexHallberg/Home-Assistant-Blueprints              #####
 ####################################################################################################
 ##### Purpose: YAML blueprint to automatically update Home Assistant and its components when   #####
 #####          updates are available, following a schedule and with configurable options.      #####
@@ -15,14 +16,13 @@
 #####   - Ensure you have reliable backups before enabling automatic updates                   #####
 #####   - Auto-updates in production environments may lead to system instability               #####
 #####   - Updates may affect connected devices and integrations                                #####
-##### - For discussions:                                                                       #####
-#####     https://community.home-assistant.io/t/459281                                         #####
-##### - For support, bug reports and new ideas:                                                #####
-#####     https://github.com/edwardtfn/ha_auto_update_scheduled/issues                         #####
+##### - This fork is provided as is, without support. Report problems with it at:              #####
+#####     https://github.com/AlexHallberg/Home-Assistant-Blueprints/issues                     #####
+#####   and not to the original author.                                                        #####
 ####################################################################################################
 ---
 blueprint:
-  name: Home Assistant Auto-update on a schedule base v2026.12.0
+  name: Home Assistant Auto-update
   author: Edward Firmo (https://github.com/edwardtfn)
   homeassistant:
     min_version: 2025.8.0
@@ -31,7 +31,11 @@ blueprint:
 
     Update Home Assistant automatically when a new update is available.
 
-    ## v2026.12.0
+    Fork of [edwardtfn/ha_auto_update_scheduled](https://github.com/edwardtfn/ha_auto_update_scheduled)
+    by [Edward Firmo](https://github.com/edwardtfn).
+
+    Version v2026.12.0, based on upstream v2026.12.0. See the
+    [changelog](https://github.com/AlexHallberg/Home-Assistant-Blueprints/blob/main/blueprints/automation/system/auto_update_scheduled/CHANGELOG.md).
 
     ## Attention:
 
@@ -45,13 +49,11 @@ blueprint:
 
     - Updates may affect connected devices and integrations.
 
-    ## For discussions:
-      - [Home Assistant Community portal](https://community.home-assistant.io/t/459281)
-
-    ## For support, bug reports and new ideas:
-      - [GitHub Issues](https://github.com/edwardtfn/ha_auto_update_scheduled/issues)
+    ## Problems with this fork:
+      - This fork is provided as is, without support.
+      - Report problems on [GitHub](https://github.com/AlexHallberg/Home-Assistant-Blueprints/issues), not to the original author.
   domain: automation
-  source_url: https://raw.githubusercontent.com/edwardtfn/ha_auto_update_scheduled/main/auto_update_scheduled.yaml
+  source_url: https://raw.githubusercontent.com/AlexHallberg/Home-Assistant-Blueprints/main/blueprints/automation/system/auto_update_scheduled/auto_update_scheduled.yaml
   input:
     when_section:
       name: When (Schedule, etc.)
