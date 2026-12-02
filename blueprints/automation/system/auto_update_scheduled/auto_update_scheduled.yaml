@@ -773,6 +773,56 @@ blueprint:
                 - label: Done (includes remaining updates)
                   value: done
 
+    install_log_section:
+      name: Install log (optional)
+      icon: mdi:file-document-outline
+      description: >
+        Write a plain-text log of what was found, what was installed, and any errors to a file.
+        Nothing is written on runs where there is nothing to update.
+      collapsed: true
+      input:
+        install_log_entity:
+          name: Install log file
+          description: |
+            `Optional`
+
+            Select a notify entity from the [File](https://www.home-assistant.io/integrations/file/) integration.
+            Each run appends the updates it found, each install with its versions, any errors,
+            restarts, and a summary line.
+
+            To create one, add the File integration under
+            [Settings > Devices & Services](https://my.home-assistant.io/redirect/config_flow_start/?domain=file),
+            choose "Set up a notification service", enter a path such as `/config/auto_update.log`,
+            and leave "Timestamp" off (this blueprint writes its own timestamps).
+
+            The file's folder must be listed under `allowlist_external_dirs` in `configuration.yaml`.
+
+            Leave empty to disable the install log.
+          default: []
+          selector:
+            entity:
+              multiple: false
+              domain: notify
+              integration: file
+
+        error_log_entity:
+          name: Error log file
+          description: |
+            `Optional`
+
+            Select a second File notify entity to receive a copy of every error and warning,
+            for example `/config/auto_update_errors.log`.
+
+            Errors are always written to the install log as well.
+
+            Leave empty to keep errors in the install log only.
+          default: []
+          selector:
+            entity:
+              multiple: false
+              domain: notify
+              integration: file
+
     general_settings:
       name: General settings (optional)
       icon: mdi:cog
@@ -1039,6 +1089,9 @@ variables:
   input_notification_entity: !input notification_entity
   input_notification_select_notifications: !input notification_select_notifications
   input_notification_message_title: !input notification_message_title
+  input_install_log_entity: !input install_log_entity
+  input_error_log_entity: !input error_log_entity
+  input_update_timeout: !input update_timeout
   core_update_entity: >
     {% for u in integration_entities('hassio') | select('search', '^update[.]')
       if (device_attr(u, 'identifiers') | first | default(""))[1] == 'core' %}
@@ -1476,6 +1529,7 @@ action:
       update_list: '{{ updates_pending }}'
       updates_list: '{{ updates_pending }}'
       is_there_anything_to_update: '{{ updates_pending_count > 0 }}'
+      install_log_found_entities: '{{ updates_pending }}'  # Fork: compared with what is still pending for the run summary
 
   # Fork: turn a left-over helper off, so this run backs up as a new run and turning
   # the helper on before the updates gives it a fresh timestamp.
@@ -1525,6 +1579,52 @@ action:
                 | rejectattr('entity_id', 'in', input_update_exclusions)
                 | map(attribute='name') | list | join("\n- ") }}
       - *logbook_update
+      - variables:  # Fork: install log
+          install_log_is_error: false
+          install_log_message: |-
+            {%- set found = states.update
+                | selectattr('state', 'eq', 'on')
+                | selectattr('entity_id', 'in', updates_pending)
+                | rejectattr('entity_id', 'in', input_update_exclusions)
+                | list -%}
+            {{ "Resumed after restart, found" if is_resume_after_restart else "Found" }}
+            {{- " " ~ (found | count) }} update{{ "s" if found | count != 1 }}:
+            {%- for u in found %}
+              - {{ u.name }}: {{ u.attributes.installed_version | default("?", true) }} -> {{ u.attributes.latest_version | default("?", true) }}
+            {%- endfor %}
+      - &write_install_log
+        alias: Write to install log  # Fork: appends install_log_message to the install log, and errors to the error log
+        sequence:
+          - variables:
+              install_log_line: >-
+                {{ now().strftime("%Y-%m-%d %H:%M:%S") }} [{{ friendly_name }}]
+                {{- " ERROR:" if install_log_is_error else "" }} {{ install_log_message }}
+          - if: '{{ input_install_log_entity is string and input_install_log_entity | length > 0 }}'
+            then:
+              - action: notify.send_message
+                target:
+                  entity_id: '{{ input_install_log_entity }}'
+                data:
+                  message: '{{ install_log_line }}'
+                continue_on_error: true
+          - if:
+              - '{{ install_log_is_error }}'
+              - '{{ input_error_log_entity is string and input_error_log_entity | length > 0 }}'
+            then:
+              - action: notify.send_message
+                target:
+                  entity_id: '{{ input_error_log_entity }}'
+                data:
+                  message: '{{ install_log_line }}'
+                continue_on_error: true
+      - if: '{{ is_stale_update_process_helper }}'  # Fork: note a helper flag left on by a run that did not finish
+        then:
+          - variables:
+              install_log_is_error: false
+              install_log_message: >-
+                Update process helper was still on ({{ update_process_helper_age_hours }} h) from a run
+                that did not finish. Treating this as a new run, with a backup.
+          - *write_install_log
       - if: '{{ "starting" in input_notification_select_notifications }}'
         then:
           - &send_notification
@@ -1615,6 +1715,12 @@ action:
                     Backup state sensor is {{ states(input_run_during_backup) }}.
                     Cannot determine if a backup is in progress. Stopping.
               - *logbook_update
+              - &install_log_error_from_log_message  # Fork: write log_message to the install log as an error
+                sequence:
+                  - variables:
+                      install_log_is_error: true
+                      install_log_message: '{{ log_message | trim }}'
+                  - *write_install_log
               - if: >-
                   {{
                     "backup" in input_notification_select_notifications or
@@ -1653,6 +1759,7 @@ action:
               - variables:
                   log_message: "Backup system did not become idle in time. Stopping."
               - *logbook_update
+              - *install_log_error_from_log_message
               - if: >-
                   {{
                     "backup" in input_notification_select_notifications or
@@ -1709,6 +1816,7 @@ action:
                     ERROR: Auto backup mode requires both the Backup state sensor and
                     Last successful automatic backup sensor to be configured. Stopping.
               - *logbook_update
+              - *install_log_error_from_log_message
               - if: '{{ "errors" in input_notification_select_notifications }}'
                 then:
                   - *send_notification
@@ -1818,6 +1926,10 @@ action:
                       - variables:
                           log_message: "Backup completed successfully"
                       - *logbook_update
+                      - variables:  # Fork: install log
+                          install_log_is_error: false
+                          install_log_message: "Backup completed"
+                      - *write_install_log
                       - if: '{{ "backup" in input_notification_select_notifications }}'
                         then:
                           - *send_notification
@@ -1866,6 +1978,7 @@ action:
                                         "Last successful automatic backup" sensor did not change.
                                         Stopping to avoid running updates without a backup.
                                   - *logbook_update
+                                  - *install_log_error_from_log_message
                                   - if: >-
                                       {{
                                         "backup" in input_notification_select_notifications or
@@ -1886,6 +1999,7 @@ action:
                                         but this cannot be confirmed without the
                                         "Last successful automatic backup" sensor. Continuing with updates...
                                   - *logbook_update
+                                  - *install_log_error_from_log_message
                                   - if: >-
                                       {{
                                         "backup" in input_notification_select_notifications or
@@ -1908,6 +2022,7 @@ action:
                                         ERROR: Backup state sensor changed to {{ states(input_run_during_backup) }}
                                         instead of a backup state. Stopping.
                                   - *logbook_update
+                                  - *install_log_error_from_log_message
                                   - if: >-
                                       {{
                                         "backup" in input_notification_select_notifications or
@@ -1940,6 +2055,7 @@ action:
                                         WARNING: Backup did not complete within {{ input_backup_timeout }} minutes.
                                         Continuing with updates...
                                   - *logbook_update
+                                  - *install_log_error_from_log_message
                                   - if: >-
                                       {{
                                         "backup" in input_notification_select_notifications or
@@ -1964,6 +2080,10 @@ action:
                       - variables:
                           log_message: "Backup wait time finished. Continuing..."
                       - *logbook_update
+                      - variables:  # Fork: install log
+                          install_log_is_error: false
+                          install_log_message: "Backup started (not confirmed, no backup state sensor configured)"
+                      - *write_install_log
                       - if: '{{ "backup" in input_notification_select_notifications }}'
                         then:
                           - *send_notification
@@ -2048,6 +2168,8 @@ action:
                 current_update_entity: '{{ updates_pending[0] }}'
                 current_update_entity_friendly_name: |
                   {{ state_attr(current_update_entity, "friendly_name") | default(current_update_entity) }}
+                current_update_from_version: '{{ state_attr(current_update_entity, "installed_version") | default("?", true) }}'
+                current_update_to_version: '{{ state_attr(current_update_entity, "latest_version") | default("?", true) }}'
 
             - &log_updating
               alias: Log updating
@@ -2055,6 +2177,12 @@ action:
                 - variables:
                     log_message: 'Updating "{{ current_update_entity_friendly_name }}"...'
                 - *logbook_update
+                - variables:  # Fork: install log
+                    install_log_is_error: false
+                    install_log_message: >-
+                      Installing {{ current_update_entity_friendly_name }}:
+                      {{ current_update_from_version }} -> {{ current_update_to_version }}
+                - *write_install_log
                 - if: '{{ "update_progress" in input_notification_select_notifications }}'
                   then:
                     - *send_notification
@@ -2089,6 +2217,14 @@ action:
                     - variables:
                         log_message: '"{{ current_update_entity_friendly_name }}" updated successfully'
                     - *logbook_update
+                    - variables:  # Fork: install log
+                        install_log_is_error: false
+                        install_log_message: >-
+                          Installed {{ current_update_entity_friendly_name }}:
+                          {{ current_update_from_version }} -> {{
+                            state_attr(current_update_entity, "installed_version") | default(current_update_to_version, true)
+                          }}
+                    - *write_install_log
                     - if: '{{ "update_progress" in input_notification_select_notifications }}'
                       then:
                         - *send_notification
@@ -2099,6 +2235,14 @@ action:
                     - variables:
                         log_message: 'ERROR: "{{ current_update_entity_friendly_name }}" update timed out'
                     - *logbook_update
+                    - variables:  # Fork: install log
+                        install_log_is_error: true
+                        install_log_message: >-
+                          {{ current_update_entity_friendly_name }}
+                          {{ current_update_from_version }} -> {{ current_update_to_version }}
+                          did not finish within {{ input_update_timeout }} seconds
+                          (installed version is now {{ state_attr(current_update_entity, "installed_version") | default("?", true) }})
+                    - *write_install_log
                     - if: >-
                         {{
                           "update_progress" in input_notification_select_notifications or
@@ -2322,6 +2466,15 @@ action:
             - {{ remaining_items | join("\n- ") }}
 
       - *logbook_update
+      - variables:  # Fork: install log
+          install_log_is_error: false
+          install_log_message: |-
+            Installing {{ remaining_items_count }} remaining update{{ "s" if remaining_items_count != 1 }} together:
+            {%- for e in remaining_items %}
+              - {{ state_attr(e, "friendly_name") | default(e, true) }}:
+                {{- " " ~ state_attr(e, "installed_version") | default("?", true) }} -> {{ state_attr(e, "latest_version") | default("?", true) }}
+            {%- endfor %}
+      - *write_install_log
       - if: '{{ "update_progress" in input_notification_select_notifications }}'
         then:
           - *send_notification
@@ -2419,6 +2572,48 @@ action:
           (attempted_updates | reject('in', installed_updates) | select('is_state', 'off') | list)
         }}
 
+  # Fork: its own step, not part of "Finishing", so the summary is also written when the
+  # schedule closed mid-run. Written before the restart, which ends the run.
+  - alias: Write the run summary to the install log
+    if:
+      - '{{ is_there_anything_to_update }}'
+    then:
+      - variables:
+          install_log_not_installed: >-
+            {{
+              states.update
+              | selectattr('state', 'eq', 'on')
+              | selectattr('entity_id', 'in', install_log_found_entities)
+              | map(attribute='entity_id')
+              | list
+            }}
+          install_log_found_count: '{{ install_log_found_entities | count }}'
+          install_log_installed_count: '{{ install_log_found_count - install_log_not_installed | count }}'
+          install_log_schedule_ended: >-
+            {{
+              not is_out_of_schedule_mode and not is_schedule_unset and
+              (input_schedule_entity is not string or not is_state(input_schedule_entity, "on")) and
+              input_schedule_entities_additional | default([]) | select('is_state', 'on') | list | count == 0
+            }}
+      - if: '{{ install_log_not_installed | count > 0 }}'
+        then:
+          - variables:
+              install_log_is_error: true
+              install_log_message: |-
+                {{ install_log_not_installed | count }} update{{ "s" if install_log_not_installed | count != 1 }} not installed
+                {{- " (the schedule ended)" if install_log_schedule_ended else "" }}:
+                {%- for e in install_log_not_installed %}
+                  - {{ state_attr(e, "friendly_name") | default(e, true) }}:
+                    {{- " " ~ state_attr(e, "installed_version") | default("?", true) }} -> {{ state_attr(e, "latest_version") | default("?", true) }}
+                {%- endfor %}
+          - *write_install_log
+      - variables:
+          install_log_is_error: false
+          install_log_message: >-
+            Finished: {{ install_log_installed_count }} of {{ install_log_found_count }}
+            update{{ "s" if install_log_found_count != 1 }} installed
+      - *write_install_log
+
   - alias: Restart  # Restart Home Assistant
     sequence:
       - variables:
@@ -2514,6 +2709,12 @@ action:
 
                       - has_check_config_notification = {{ has_check_config_notification }}
               - *logbook_update
+              - variables:  # Fork: install log
+                  install_log_is_error: true
+                  install_log_message: >-
+                    Restart skipped because the configuration check reported a problem.
+                    Waiting for a restart: {{ pending_restart_items | join(", ") }}
+              - *write_install_log
               - if: '{{ "restart" in input_notification_select_notifications }}'
                 then:
                   - *send_notification
@@ -2524,6 +2725,12 @@ action:
 
                     Restarting Home Assistant ({{ input_restart_type }})...
               - *logbook_update
+              - variables:  # Fork: install log
+                  install_log_is_error: false
+                  install_log_message: >-
+                    Restarting Home Assistant ({{ input_restart_type }}) for:
+                    {{ pending_restart_items | join(", ") }}
+              - *write_install_log
               - if: '{{ "restart" in input_notification_select_notifications }}'
                 then:
                   - *send_notification
